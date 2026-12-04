@@ -38,6 +38,24 @@ kvx() { local t="$1" k v; shift; for k in "$@"; do v="$(kv "$t" "$k")"; [ -n "$v
 kv_all() { printf '%s\n' "$1" | awk -v k="$2" '{ l=$0; sub(/^[ \t]+/, "", l); if (index(l, k ":") == 1) { v = substr(l, length(k) + 2); sub(/^[ \t]+/, "", v); print v } }'; }
 digits() { printf '%s' "$1" | sed 's/[^0-9.].*//'; }
 gb_from_bytes() { awk -v b="$1" 'BEGIN { if (b > 0) printf "%.0f", b / 1e9 }'; }
+# clock maximo do CPU em MHz nos Apple Silicon (linha M). Os M nao expoem hw.cpufrequency*,
+# entao lemos os P-states do pmgr via ioreg: cada "voltage-states<N>-sram" e uma lista de
+# registros de 8 bytes (freq em Hz little-endian + voltagem). Os E-cores clocam mais baixo
+# que os P-cores, logo a MAIOR frequencia entre todos os states e o maximo do P-core.
+apple_pcore_mhz() {
+    ioreg -rc AppleARMIODevice -n pmgr 2>/dev/null \
+        | grep -o '"voltage-states[0-9]*-sram" = <[0-9a-f]*>' | sed 's/.*= <//; s/>//' | awk '
+        function hv(x,   d,n,i,c) { d="0123456789abcdef"; n=0; for (i=1;i<=length(x);i++){ c=index(d,substr(x,i,1))-1; n=n*16+c } return n }
+        {
+            h=$0; max=0
+            for (i=1; i+15<=length(h); i+=16) {
+                f=hv(substr(h,i,2)) + hv(substr(h,i+2,2))*256 + hv(substr(h,i+4,2))*65536 + hv(substr(h,i+6,2))*16777216
+                if (f>max) max=f
+            }
+            if (max>g) g=max
+        }
+        END { if (g>0) printf "%.0f", g/1e6 }'
+}
 # polegadas a partir do EDID (texto hexadecimal). Usa o tamanho em MILIMETROS do bloco de timing
 # detalhado (bytes 66-68), que e mais preciso que os cm inteiros dos bytes 21 e 22; mas alguns
 # fabricantes gravam mm errados, entao o mm so vale se bater com os cm (diferenca de ate 1,5 cm).
@@ -157,6 +175,8 @@ if [ "$OS_KIND" = "Darwin" ]; then
     [ -z "$CPU_NAME" ] && CPU_NAME="$(kv "$HW" 'Chip')"
     HZ="$(sysctl -n hw.cpufrequency_max 2>/dev/null)"
     [ -n "$HZ" ] && CPU_MHZ="$(awk -v h="$HZ" 'BEGIN { printf "%.0f", h / 1e6 }')"
+    # Intel expoe hw.cpufrequency_max; nos Apple Silicon (M) ele nao existe, caimos no pmgr
+    [ -z "$CPU_MHZ" ] && CPU_MHZ="$(apple_pcore_mhz)"
     CPU_CORES="$(sysctl -n hw.physicalcpu 2>/dev/null)"
     CPU_THREADS="$(sysctl -n hw.logicalcpu 2>/dev/null)"
     RAM_GB="$(awk -v b="$(sysctl -n hw.memsize 2>/dev/null)" 'BEGIN { if (b > 0) printf "%.0f", b / 1073741824 }')"
