@@ -101,7 +101,9 @@ if [ "$OS_KIND" = "Darwin" ]; then
     IOREG="$(ioreg -l -w0 2>/dev/null)"
     # nome comercial completo, ex.: "MacBook Pro (16-inch, 2019)"
     #  1) Apple Silicon: product-name do ioreg (nos Intel ali vem so o identificador, ex.: MacBookPro16,1 -> ignorado)
-    FAMILY="$(printf '%s' "$IOREG" | sed -n 's/.*"product-name" = <"\(.*\)">.*/\1/p' | head -1)"
+    # LC_ALL=C: o IOREG tem bytes binarios; sem isso o sed/grep do macOS (locale UTF-8) aborta com
+    # "illegal byte sequence". Como so casamos texto ASCII aqui, ler byte-a-byte nao perde nada.
+    FAMILY="$(printf '%s' "$IOREG" | LC_ALL=C sed -n 's/.*"product-name" = <"\(.*\)">.*/\1/p' | head -1)"
     case "$FAMILY" in *" "*) ;; *) FAMILY="" ;; esac
     #  2) tabela de modelos do proprio macOS
     SIMA=/System/Library/PrivateFrameworks/ServerInformation.framework/Versions/A/Resources/en.lproj/SIMachineAttributes.plist
@@ -239,7 +241,7 @@ EOF
     #  3) EDID do painel interno (Intel: AppleBacklightDisplay) ou, por ultimo, de qualquer tela
     if [ -z "$INCHES" ]; then
         EDID="$(ioreg -l -w0 -r -c AppleBacklightDisplay 2>/dev/null | sed -n 's/.*"IODisplayEDID" = <\([0-9a-fA-F]*\)>.*/\1/p' | head -1)"
-        [ -z "$EDID" ] && EDID="$(printf '%s' "$IOREG" | sed -n 's/.*"IODisplayEDID" = <\([0-9a-fA-F]*\)>.*/\1/p' | head -1)"
+        [ -z "$EDID" ] && EDID="$(printf '%s' "$IOREG" | LC_ALL=C sed -n 's/.*"IODisplayEDID" = <\([0-9a-fA-F]*\)>.*/\1/p' | head -1)"
         [ -n "$EDID" ] && INCHES="$(edid_inches "$EDID")"; SRC="EDID da tela"
     fi
     if [ -n "$INCHES" ]; then step "Tela: $INCHES pol. (via $SRC)"; else step "Tela: tamanho nao encontrado (preencha na ficha)"; fi
@@ -250,10 +252,10 @@ EOF
     WEBCAM="$(system_profiler SPCameraDataType 2>/dev/null | awk '/^ +[^ ].*:$/ && !/(Camera|Câmera|Cameras|Câmeras):$/ { sub(/^ +/, ""); sub(/:$/, ""); print }' | grep -viE 'model id|unique id|id do modelo|id exclusivo')"
     # reserva: alguns macOS so listam a camera com permissao; procura no registro de hardware
     if [ -z "$WEBCAM" ]; then
-        WEBCAM="$(printf '%s' "$IOREG" | grep -oE 'FaceTime[ A-Za-z0-9]*Camera[ A-Za-z()]*' | head -1)"
-        [ -z "$WEBCAM" ] && printf '%s' "$IOREG" | grep -qE 'AppleH1[0-9]CamIn|AppleCamIn|AppleH[0-9]+CamIn|AppleISP' && WEBCAM="Camera FaceTime"
+        WEBCAM="$(printf '%s' "$IOREG" | LC_ALL=C grep -oE 'FaceTime[ A-Za-z0-9]*Camera[ A-Za-z()]*' | head -1)"
+        [ -z "$WEBCAM" ] && printf '%s' "$IOREG" | LC_ALL=C grep -qE 'AppleH1[0-9]CamIn|AppleCamIn|AppleH[0-9]+CamIn|AppleISP' && WEBCAM="Camera FaceTime"
     fi
-    printf '%s' "$IOREG" | grep -qiE 'AppleBiometricSensor|AppleMesaSEPDriver|AppleMesaResourceManager|BiometricKit' && BIO="Touch ID"
+    printf '%s' "$IOREG" | LC_ALL=C grep -qiE 'AppleBiometricSensor|AppleMesaSEPDriver|AppleMesaResourceManager|BiometricKit' && BIO="Touch ID"
     system_profiler SPCardReaderDataType 2>/dev/null | grep -q '[A-Za-z]' && READER="Leitor de cartao SD"
     AIR="$(system_profiler SPAirPortDataType 2>/dev/null)"
     WIFI_PHY="$(kvx "$AIR" 'Supported PHY Modes' 'Modos PHY Compatíveis' 'Modos PHY Compativeis')"
