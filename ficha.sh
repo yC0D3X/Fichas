@@ -266,14 +266,27 @@ EOF
         *0x106B*|*0x106b*) WIFI_CARD="Apple $WIFI_CARD" ;;
     esac
     WIFI_NAME="$(printf '%s' "$WIFI_CARD${WIFI_CARD:+ · }$WIFI_PHY")"
+    # networksetup lista portas fisicas E interfaces virtuais que softwares instalados criam (VPN,
+    # virtualizacao, tethering): essas vem como "Ethernet Adapter (enN)" e nao sao porta da maquina.
+    # Filtro: pelo MAC. O 2o bit do 1o octeto (0x02) ligado = endereco "localmente administrado",
+    # marca de interface de software; porta fisica real tem MAC universal (OUI do fabricante).
     NET="["; SEP=""
-    while IFS= read -r port; do
+    while IFS='|' read -r port mac; do
+        [ -z "$port" ] && continue
         case "$port" in
             Wi-Fi|AirPort) NET="$NET$SEP{\"kind\":\"wifi\",\"name\":$(q "${WIFI_NAME:-Wi-Fi}")}"; SEP="," ;;
-            *Ethernet*) case "$port" in *Bridge*|*Thunderbolt*) ;; *) NET="$NET$SEP{\"kind\":\"eth\",\"name\":$(q "$port")}"; SEP="," ;; esac ;;
+            *Ethernet*)
+                case "$port" in *Bridge*|*Thunderbolt*) continue ;; esac
+                o1="$(printf '%d' "0x${mac%%:*}" 2>/dev/null)"
+                [ -n "$o1" ] && [ $((o1 & 2)) -ne 0 ] && continue
+                NET="$NET$SEP{\"kind\":\"eth\",\"name\":$(q "$port")}"; SEP="," ;;
         esac
     done <<EOF
-$(networksetup -listallhardwareports 2>/dev/null | sed -n 's/^Hardware Port: //p')
+$(networksetup -listallhardwareports 2>/dev/null | awk '
+    /^Hardware Port: / { p = substr($0, 16); next }
+    /^Ethernet Address: / { print p "|" $3; p = ""; next }
+    /^$/ { if (p != "") { print p "|"; p = "" } }
+    END { if (p != "") print p "|" }')
 EOF
     NET="$NET]"
     AUD="$(system_profiler SPAudioDataType 2>/dev/null)"
