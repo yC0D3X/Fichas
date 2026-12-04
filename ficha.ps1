@@ -128,7 +128,10 @@ if (-not $ycAirPrint) {
             $_.Name -and (($classRx -and "$($_.PNPClass)" -match $classRx) -or ($nameRx -and $_.Name -match $nameRx))
         } | ForEach-Object { Tidy $_.Name } | Select-Object -Unique)
     }
-    $webcam    = Pnp-Names '^(Camera|Image)$' ''
+    # webcam: classe Camera (Windows 10+). A classe Image (WIA) ficou de fora de propósito — ela cobre
+    # scanners e impressoras multifuncionais, que vinham listados como "webcam". Webcams antigas, sem a
+    # classe Camera, ainda entram pelo nome (camera/webcam), que impressora/scanner não têm.
+    $webcam    = Pnp-Names '^Camera$' 'web ?cam|c[aâ]mera'
     $bio       = Pnp-Names '^Biometric$' 'fingerprint|impress.o digital'
     $bt        = Pnp-Names '^Bluetooth$' ''
     $nfc       = Pnp-Names '^Proximity$' '\bNFC\b'
