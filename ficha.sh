@@ -306,7 +306,14 @@ EOF
     fi
     system_profiler SPBluetoothDataType 2>/dev/null | grep -qiE 'Address|Chipset' && BT=1
     case "$MODEL" in *MacBook*) TOUCHPAD="Trackpad Force Touch (Apple)" ;; esac
+    # Teclado FISICO: o firmware do teclado embutido reporta o idioma no ioreg (KeyboardLanguage, ex.:
+    # "U.S."), que independe do layout de SOFTWARE que o usuario escolheu (AppleSelectedInputSources,
+    # ex.: "Brazilian - Pro"). Preferimos o fisico - assim um MacBook de teclado US com o sistema em
+    # portugues sai como US, nao ABNT2. Sem o fisico, cai no layout de software. LC_ALL=C: o IOREG tem
+    # bytes binarios e o sed do macOS abortaria com "illegal byte sequence".
+    KBD_PHYS="$(printf '%s' "$IOREG" | LC_ALL=C sed -n 's/.*"KeyboardLanguage" = "\([^"]*\)".*/\1/p' | grep -v '^$' | head -1)"
     KEYBOARD="$(defaults read com.apple.HIToolbox AppleSelectedInputSources 2>/dev/null | sed -n 's/.*"KeyboardLayout Name" = "\{0,1\}\([^";]*\)"\{0,1\};.*/\1/p' | head -1)"
+    [ -n "$KBD_PHYS" ] && KEYBOARD="$KBD_PHYS"
 
 # =====================================================================
 else
