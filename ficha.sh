@@ -323,19 +323,40 @@ else
     step "Sistema e identificacao"
     OSNAME="$(. /etc/os-release 2>/dev/null; printf '%s' "${PRETTY_NAME:-Linux}") (kernel $(uname -r))"
     BRAND="$(dmi sys_vendor)"; MODEL="$(dmi product_name)"; FAMILY="$(dmi product_version)"; SKU="$(dmi product_sku)"
-    SERIAL="$(dmi product_serial)"; ASSET="$(dmi chassis_asset_tag)"
+    ASSET="$(dmi chassis_asset_tag)"
     DMI_MEM=""
-    # numero de serie e detalhes da memoria exigem root no Linux: pergunta antes de usar sudo
-    if { [ -z "$SERIAL" ] || have dmidecode; } && have sudo && [ -r /dev/tty ] && [ "$(id -u)" != "0" ]; then
-        printf '  Ler numero de serie e detalhes da memoria? Precisa da senha (sudo). [s/N] ' >&2
-        read -r ANS </dev/tty
-        case "$ANS" in
-            s|S|y|Y)
-                [ -z "$SERIAL" ] && SERIAL="$(sudo cat /sys/class/dmi/id/product_serial 2>/dev/null </dev/tty)"
-                have dmidecode && DMI_MEM="$(sudo dmidecode -t 17 2>/dev/null </dev/tty)" ;;
+    # serial valido: rejeita vazio e textos padrao de fabricante
+    okser() {
+        case "$(printf '%s' "$1" | tr 'A-Z' 'a-z')" in
+            ""|"none"|"default string"|"to be filled by o.e.m."|"system serial number"|"not specified"|"not applicable"|"n/a"|"0"|"123456789"|"1234567890") return 1 ;;
         esac
-    elif [ "$(id -u)" = "0" ]; then
-        have dmidecode && DMI_MEM="$(dmidecode -t 17 2>/dev/null)"
+        return 0
+    }
+    # o serial e a memoria exigem root no Linux. Se ja for root ou o sudo nao pedir senha
+    # (ex.: Mint live), usa direto. Senao pergunta (padrao: sim).
+    SUDO=""
+    if [ "$(id -u)" != "0" ] && have sudo; then
+        if sudo -n true 2>/dev/null; then
+            SUDO="sudo"
+        elif [ -r /dev/tty ]; then
+            printf '  Ler numero de serie e detalhes da memoria? Precisa da senha (sudo). [S/n] ' >&2
+            read -r ANS </dev/tty
+            case "$ANS" in n|N) ;; *) SUDO="sudo" ;; esac
+        fi
+    fi
+    # tenta product_serial, board_serial e chassis_serial (sem e com sudo)
+    SERIAL=""
+    for f in product_serial board_serial chassis_serial; do
+        v="$(dmi "$f")"
+        if [ -z "$v" ] && [ -n "$SUDO" ]; then v="$($SUDO cat "/sys/class/dmi/id/$f" 2>/dev/null)"; fi
+        if okser "$v"; then SERIAL="$v"; break; fi
+    done
+    if have dmidecode && { [ -n "$SUDO" ] || [ "$(id -u)" = "0" ]; }; then
+        DMI_MEM="$($SUDO dmidecode -t 17 2>/dev/null)"
+        if [ -z "$SERIAL" ]; then
+            v="$($SUDO dmidecode -s system-serial-number 2>/dev/null)"
+            if okser "$v"; then SERIAL="$v"; fi
+        fi
     fi
 
     step "Processador e memoria"
